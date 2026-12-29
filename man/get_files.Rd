@@ -74,6 +74,11 @@ find all the files in the repository on the given level of directories
 The latter approach is slower than the former but may be more useful
 depending on users' goals. Both approaches return data in the same format:
 \code{tibble} with data on \code{files}, namely their \code{path} and their \code{content}.
+
+\code{commit_sha}, when present, is the default-branch head observed alongside
+file retrieval, not a guarantee that content was fetched at that immutable
+revision. Use \code{\link[=get_latest_commit]{get_latest_commit()}} for paired SHA and committer timestamp
+metadata, including repositories with no matching files.
 }
 \examples{
 \dontrun{

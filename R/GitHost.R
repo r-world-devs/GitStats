@@ -146,6 +146,21 @@ GitHost <- R6::R6Class(
       return(repo_urls)
     },
 
+    get_latest_commit = function(on_error = "stop", max_tries = 3,
+                                 verbose = FALSE, progress = TRUE) {
+      repos <- latest_commit_repositories(
+        private$api_url, private$host_name, private$orgs,
+        private$repos_fullnames, private$searching_scope,
+        private$token, max_tries
+      )
+      if (verbose) cli::cli_alert("Pulling latest commits from {private$host_name}...")
+      results <- purrr::map(repos, function(repo) {
+        latest_commit_row(repo, private$api_url, private$host_name,
+                          private$token, max_tries, on_error)
+      }, .progress = progress)
+      purrr::list_rbind(results, ptype = latest_commit_prototype())
+    },
+
     get_commits = function(since,
                            until,
                            verbose = TRUE,

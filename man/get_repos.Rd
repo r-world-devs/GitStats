@@ -89,3 +89,7 @@ get_repos(my_gitstats, with_code = "Shiny", in_files = "renv.lock")
 get_repos(my_gitstats, with_files = "DESCRIPTION")
 }
 }
+\seealso{
+\code{\link[=get_latest_commit]{get_latest_commit()}} for the default branch's paired commit SHA
+and UTC committer timestamp, without downloading commit history.
+}
