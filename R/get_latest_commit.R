@@ -56,16 +56,21 @@
 #' @export
 get_latest_commit <- function(gitstats, on_error = c("stop", "collect"),
                               max_tries = 3, verbose = FALSE, progress = TRUE) {
+  start_time <- Sys.time()
   on_error <- match.arg(on_error)
   if (!is.numeric(max_tries) || length(max_tries) != 1L ||
         is.na(max_tries) || !is.finite(max_tries) || max_tries < 1 ||
         max_tries != floor(max_tries)) {
     cli::cli_abort("`max_tries` must be a positive whole number.")
   }
-  gitstats$get_latest_commit(
+  latest_commit <- gitstats$get_latest_commit(
     on_error = on_error, max_tries = max_tries,
     verbose = verbose, progress = progress
   )
+  end_time <- Sys.time()
+  time_taken <- end_time - start_time
+  cli::cli_alert_success("Data pulled in {round(time_taken, 1)} {attr(time_taken, 'units')}")
+  return(latest_commit)
 }
 
 latest_commit_prototype <- function() {
