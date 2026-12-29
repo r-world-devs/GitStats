@@ -37,6 +37,8 @@
 #'   projects) via the REST Branches API. This may slow down the call for
 #'   large numbers of repositories.
 #' @return A data.frame.
+#' @seealso [get_latest_commit()] for the default branch's paired commit SHA
+#'   and UTC committer timestamp, without downloading commit history.
 #' @examples
 #' \dontrun{
 #' my_gitstats <- create_gitstats() |>

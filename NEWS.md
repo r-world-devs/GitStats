@@ -1,3 +1,10 @@
+# GitStats (development version)
+
+- Added `get_latest_commit()` to retrieve paired default-branch SHA and UTC
+  committer timestamp for GitHub and GitLab, including empty and archived
+  repositories. Batch callers can retain successful rows and inspect individual
+  errors with `on_error = "collect"` (#802).
+
 # GitStats 2.5.2
 
 ## Improvements

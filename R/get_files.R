@@ -47,6 +47,11 @@
 #'   depending on users' goals. Both approaches return data in the same format:
 #'   `tibble` with data on `files`, namely their `path` and their `content`.
 #'
+#'   `commit_sha`, when present, is the default-branch head observed alongside
+#'   file retrieval, not a guarantee that content was fetched at that immutable
+#'   revision. Use [get_latest_commit()] for paired SHA and committer timestamp
+#'   metadata, including repositories with no matching files.
+#'
 #' @examples
 #' \dontrun{
 #'  git_stats <- create_gitstats() |>

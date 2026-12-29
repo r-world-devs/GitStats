@@ -245,6 +245,15 @@ GitStats <- R6::R6Class(
       return(repos_urls)
     },
 
+    get_latest_commit = function(on_error = "stop", max_tries = 3,
+                                 verbose = FALSE, progress = TRUE) {
+      private$check_for_host()
+      results <- purrr::map(private$hosts, function(host) {
+        host$get_latest_commit(on_error, max_tries, verbose, progress)
+      })
+      purrr::list_rbind(results, ptype = latest_commit_prototype())
+    },
+
     get_commits = function(since,
                            until,
                            cache = TRUE,
