@@ -251,7 +251,7 @@ EngineRestGitLab <- R6::R6Class(
         filename = filename,
         in_path = in_path
       )
-      while (still_more_hits | page < page_max) {
+      while (still_more_hits || page < page_max) {
         search_result <- tryCatch({
           self$response(
             endpoint = paste0(
@@ -300,7 +300,7 @@ EngineRestGitLab <- R6::R6Class(
         still_more_hits <- TRUE
         full_repos_list <- list()
         search_endpoint <- private$set_projects_search_endpoint(repo)
-        while (still_more_hits | page < page_max) {
+        while (still_more_hits || page < page_max) {
           search_result <- self$response(
             endpoint = paste0(
               search_endpoint,

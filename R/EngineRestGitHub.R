@@ -231,7 +231,7 @@ EngineRestGitHub <- R6::R6Class(
                                total_n,
                                byte_max = "384000",
                                verbose = TRUE) {
-      if (total_n >= 0 & total_n < 1e3) {
+      if (total_n >= 0 && total_n < 1e3) {
         page_iterator <- 1:(total_n %/% 100)
         items_list <- purrr::map(page_iterator, function(page) {
           response <- self$response(
