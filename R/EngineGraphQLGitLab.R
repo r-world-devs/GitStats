@@ -219,6 +219,7 @@ EngineGraphQLGitLab <- R6::R6Class(
     },
 
     get_repos_by_fullpath = function(full_paths, verbose = TRUE) {
+      failed_paths <- c()
       repos_list <- purrr::map(full_paths, function(full_path) {
         response <- self$gql_response(
           gql_query = self$gql_query$repo_by_fullpath(),
@@ -227,12 +228,23 @@ EngineGraphQLGitLab <- R6::R6Class(
         )
         if (inherits(response, "graphql_error") ||
               is.null(response$data$project)) {
+          if (verbose) {
+            message <- if (inherits(response, "graphql_error")) {
+              purrr::map_vec(response$errors, ~.$message) |>
+                paste(collapse = ", ")
+            } else {
+              "project not found"
+            }
+            cli::cli_alert_warning("[{full_path}] GraphQL request failed: {message}")
+          }
+          failed_paths <<- c(failed_paths, full_path)
           return(NULL)
         }
         # Wrap in node structure to match prepare_repos_table() expectations
         list(node = response$data$project)
       }) |>
         purrr::compact()
+      attr(repos_list, "failed_paths") <- failed_paths
       return(repos_list)
     },
 
@@ -275,6 +287,22 @@ EngineGraphQLGitLab <- R6::R6Class(
       return(full_repos_list)
     },
 
+    # Retry a group's repos one at a time after `get_repos_from_org()` has
+    # failed, so verbose output can name the exact repo causing the error,
+    # and only that repo (rather than the whole group) needs a REST
+    # fallback. Repos that fail individually are returned via the
+    # `failed_paths` attribute (see `get_repos_by_fullpath()`), not dropped.
+    get_repos_from_org_per_repo = function(org, verbose = TRUE) {
+      full_paths <- private$get_repo_paths_from_org(org = org, verbose = verbose)
+      if (inherits(full_paths, "graphql_error")) {
+        return(full_paths)
+      }
+      if (length(full_paths) == 0) {
+        return(list())
+      }
+      self$get_repos_by_fullpath(full_paths = full_paths, verbose = verbose)
+    },
+
     prepare_repos_table = function(repos_list, org) {
       if (length(repos_list) > 0) {
         repos_table <- purrr::map(repos_list, function(repo) {
@@ -307,7 +335,12 @@ EngineGraphQLGitLab <- R6::R6Class(
             issues_closed = repo$issues$closed %||% 0,
             organization = org,
             repo_url = repo$repo_url,
-            commit_sha = repo$repository$lastCommit$sha %||% NA_character_
+            # `lastCommit` is deliberately not requested (see the query
+            # fragments) -- GitLab's GraphQL resolver returns an
+            # "Internal server error" for it on empty repositories. Use
+            # `get_repos(fill_empty_sha = TRUE)` or `get_latest_commit()`
+            # to fetch real commit SHAs.
+            commit_sha = NA_character_
           )
         }) |>
           purrr::list_rbind()
@@ -573,6 +606,42 @@ EngineGraphQLGitLab <- R6::R6Class(
     }
   ),
   private = list(
+    # Minimal, paginated listing of a group's project full paths, used to
+    # enumerate repos individually once `get_repos_from_org()`'s full-fields
+    # query has failed for the group.
+    get_repo_paths_from_org = function(org, verbose = TRUE) {
+      full_paths <- c()
+      next_page <- TRUE
+      repo_cursor <- ""
+      while (next_page) {
+        response <- self$gql_response(
+          gql_query = self$gql_query$repo_paths_by_org(),
+          vars = list(
+            "org" = org,
+            "repo_cursor" = repo_cursor
+          ),
+          verbose = verbose
+        )
+        if (inherits(response, "graphql_error")) {
+          full_paths <- response
+          break
+        }
+        core_response <- response$data$group$projects
+        paths <- purrr::map_vec(core_response$edges, ~.$node$fullPath)
+        next_page <- core_response$pageInfo$hasNextPage
+        if (is.null(next_page)) next_page <- FALSE
+        if (length(paths) == 0) next_page <- FALSE
+        if (next_page) {
+          repo_cursor <- core_response$pageInfo$endCursor
+        } else {
+          repo_cursor <- ""
+        }
+        full_paths <- c(full_paths, paths)
+      }
+      full_paths <- private$handle_graphql_error(full_paths, verbose)
+      return(full_paths)
+    },
+
     get_repos_page = function(org = NULL,
                               projects_ids = NULL,
                               type = "organization",

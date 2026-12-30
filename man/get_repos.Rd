@@ -58,10 +58,13 @@ output is switched off.}
 \item{progress}{A logical, by default set to \code{verbose} value. If \code{FALSE} no
 \code{cli} progress bar will be displayed.}
 
-\item{fill_empty_sha}{A logical, \code{FALSE} by default. If \code{TRUE}, GitStats
-will try to fetch missing \code{commit_sha} values (e.g. for archived GitLab
-projects) via the REST Branches API. This may slow down the call for
-large numbers of repositories.}
+\item{fill_empty_sha}{A logical, \code{FALSE} by default. GitLab's GraphQL API
+is not queried for \code{commit_sha} (it errors on empty repositories), so
+for GitLab hosts the column is otherwise always \code{NA}. If \code{TRUE},
+GitStats fetches it via the REST Branches API instead, one request per
+repository, which can noticeably slow down the call for large numbers
+of repositories -- \code{\link[=get_latest_commit]{get_latest_commit()}} is a faster, dedicated
+alternative when only the commit SHA (and timestamp) is needed.}
 }
 \value{
 A data.frame.

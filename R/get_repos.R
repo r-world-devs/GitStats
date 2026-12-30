@@ -32,10 +32,13 @@
 #'   output is switched off.
 #' @param progress A logical, by default set to `verbose` value. If `FALSE` no
 #'   `cli` progress bar will be displayed.
-#' @param fill_empty_sha A logical, `FALSE` by default. If `TRUE`, GitStats
-#'   will try to fetch missing `commit_sha` values (e.g. for archived GitLab
-#'   projects) via the REST Branches API. This may slow down the call for
-#'   large numbers of repositories.
+#' @param fill_empty_sha A logical, `FALSE` by default. GitLab's GraphQL API
+#'   is not queried for `commit_sha` (it errors on empty repositories), so
+#'   for GitLab hosts the column is otherwise always `NA`. If `TRUE`,
+#'   GitStats fetches it via the REST Branches API instead, one request per
+#'   repository, which can noticeably slow down the call for large numbers
+#'   of repositories -- [get_latest_commit()] is a faster, dedicated
+#'   alternative when only the commit SHA (and timestamp) is needed.
 #' @return A data.frame.
 #' @seealso [get_latest_commit()] for the default branch's paired commit SHA
 #'   and UTC committer timestamp, without downloading commit history.
