@@ -137,10 +137,27 @@ test_that("`get_repos_by_fullpath()` skips repos that return NULL", {
     null_response
   )
   gl_repos_by_path <- test_graphql_gitlab$get_repos_by_fullpath(
-    full_paths = c("nonexistent/repo")
+    full_paths = c("nonexistent/repo"),
+    verbose = FALSE
   )
   expect_type(gl_repos_by_path, "list")
   expect_length(gl_repos_by_path, 0)
+  expect_equal(attr(gl_repos_by_path, "failed_paths"), "nonexistent/repo")
+})
+
+test_that("`get_repos_by_fullpath()` warns which repo failed", {
+  null_response <- list("data" = list("project" = NULL))
+  mockery::stub(
+    test_graphql_gitlab$get_repos_by_fullpath,
+    "self$gql_response",
+    null_response
+  )
+  expect_snapshot(
+    test_graphql_gitlab$get_repos_by_fullpath(
+      full_paths = c("nonexistent/repo"),
+      verbose = TRUE
+    )
+  )
 })
 
 test_that("`get_repos_from_org()` does not fail when GraphQL response is not complete", {
@@ -386,6 +403,43 @@ test_that("get_repos_from_org handles properly a GraphQL query error", {
   test_mocker$cache(gitlab_repos_error)
 })
 
+test_that("`get_repos_from_org_per_repo()` lists paths then fetches each repo individually", {
+  mockery::stub(
+    test_graphql_gitlab$get_repos_from_org_per_repo,
+    "private$get_repo_paths_from_org",
+    c("mbtests/gitstatstesting", "mbtests/broken-repo")
+  )
+  mockery::stub(
+    test_graphql_gitlab$get_repos_from_org_per_repo,
+    "self$get_repos_by_fullpath",
+    structure(
+      test_mocker$use("gl_repos_by_path"),
+      failed_paths = "mbtests/broken-repo"
+    )
+  )
+  per_repo_results <- test_graphql_gitlab$get_repos_from_org_per_repo(
+    org = "mbtests",
+    verbose = FALSE
+  )
+  expect_length(per_repo_results, 1)
+  expect_equal(attr(per_repo_results, "failed_paths"), "mbtests/broken-repo")
+})
+
+test_that("`get_repos_from_org_per_repo()` returns a graphql_error when path listing fails", {
+  path_listing_error <- test_error_fixtures$graphql_server_error |>
+    test_graphql_gitlab_priv$set_graphql_error_class()
+  mockery::stub(
+    test_graphql_gitlab$get_repos_from_org_per_repo,
+    "private$get_repo_paths_from_org",
+    path_listing_error
+  )
+  per_repo_results <- test_graphql_gitlab$get_repos_from_org_per_repo(
+    org = "mbtests",
+    verbose = FALSE
+  )
+  expect_s3_class(per_repo_results, "graphql_error")
+})
+
 test_that("`get_repos_languages()` works", {
   repos_list <- test_fixtures$gitlab_repositories_rest_response
   mockery::stub(
@@ -587,6 +641,69 @@ test_that("GitLab Host turns to REST if GraphQL fails with error (org setup)", {
     "rest_engine$prepare_repos_table",
     test_mocker$use("gitlab_rest_repos_table")
   )
+  gl_repos_from_orgs <- gitlab_testhost_priv$get_repos_from_orgs(
+    add_languages = TRUE,
+    verbose = FALSE,
+    progress = FALSE
+  )
+  expect_repos_table(gl_repos_from_orgs)
+})
+
+test_that("GitLab Host retries per repo on a GraphQL server error, then REST-backfills the repo that still fails", {
+  server_error <- test_error_fixtures$graphql_server_error |>
+    test_graphql_gitlab_priv$set_graphql_error_class()
+  per_repo_results <- structure(
+    test_mocker$use("gl_repos_by_path"),
+    failed_paths = "mbtests/broken-repo"
+  )
+  mockery::stub(
+    gitlab_testhost_priv$get_repos_from_orgs,
+    "graphql_engine$get_repos_from_org",
+    server_error
+  )
+  mockery::stub(
+    gitlab_testhost_priv$get_repos_from_orgs,
+    "graphql_engine$get_repos_from_org_per_repo",
+    per_repo_results
+  )
+  mockery::stub(
+    gitlab_testhost_priv$get_repos_from_orgs,
+    "rest_engine$prepare_repos_table",
+    test_mocker$use("gitlab_rest_repos_table")
+  )
+  gitlab_testhost_priv$orgs <- "mbtests"
+  gitlab_testhost_priv$searching_scope <- "org"
+  expect_snapshot(
+    gl_repos_from_orgs <- gitlab_testhost_priv$get_repos_from_orgs(
+      add_languages = TRUE,
+      verbose = TRUE,
+      progress = FALSE
+    )
+  )
+  expect_repos_table(gl_repos_from_orgs)
+  expect_gt(nrow(gl_repos_from_orgs), nrow(test_mocker$use("gitlab_rest_repos_table")))
+})
+
+test_that("GitLab Host falls back fully to REST when the per-repo GraphQL retry also fails", {
+  server_error <- test_error_fixtures$graphql_server_error |>
+    test_graphql_gitlab_priv$set_graphql_error_class()
+  mockery::stub(
+    gitlab_testhost_priv$get_repos_from_orgs,
+    "graphql_engine$get_repos_from_org",
+    server_error
+  )
+  mockery::stub(
+    gitlab_testhost_priv$get_repos_from_orgs,
+    "graphql_engine$get_repos_from_org_per_repo",
+    server_error
+  )
+  mockery::stub(
+    gitlab_testhost_priv$get_repos_from_orgs,
+    "rest_engine$prepare_repos_table",
+    test_mocker$use("gitlab_rest_repos_table")
+  )
+  gitlab_testhost_priv$orgs <- "mbtests"
+  gitlab_testhost_priv$searching_scope <- "org"
   gl_repos_from_orgs <- gitlab_testhost_priv$get_repos_from_orgs(
     add_languages = TRUE,
     verbose = FALSE,
@@ -860,7 +977,11 @@ test_that("get_repos_data prints message when turns to REST engine", {
 
 # ---- commit_sha fallback for archived projects ----
 
-test_that("GraphQL engine returns NA commit_sha for archived projects with null lastCommit", {
+test_that("GraphQL engine always returns NA commit_sha (lastCommit is not requested)", {
+  # `lastCommit` is deliberately left out of the GraphQL query (it errors on
+  # empty repositories), so `commit_sha` is NA regardless of a repo's own
+  # `lastCommit` data -- use `fill_repos_commit_sha()` / `get_latest_commit()`
+  # to retrieve real SHAs.
   repos_with_archived <- list(
     gitlab_project_node,
     gitlab_archived_project_node
@@ -870,8 +991,7 @@ test_that("GraphQL engine returns NA commit_sha for archived projects with null 
     org = "mbtests"
   )
   expect_repos_table(gl_repos_table)
-  expect_equal(gl_repos_table$commit_sha[1], "1a2bc3d4e5")
-  expect_true(is.na(gl_repos_table$commit_sha[2]))
+  expect_true(all(is.na(gl_repos_table$commit_sha)))
 })
 
 test_that("`get_commit_sha_from_branch()` retrieves SHA from branches API", {

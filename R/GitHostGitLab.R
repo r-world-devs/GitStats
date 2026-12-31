@@ -333,6 +333,24 @@ GitHostGitLab <- R6::R6Class("GitHostGitLab",
           verbose = verbose
         )
         engine_used <- graphql_engine
+        if (inherits(repos_from_org, "graphql_error") &&
+              owner_type == "organization" &&
+              !inherits(repos_from_org, "graphql_no_fields_error")) {
+          if (verbose) {
+            cli::cli_alert_info("Switching to per-repo GraphQL queries...")
+          }
+          repos_from_org <- graphql_engine$get_repos_from_org_per_repo(
+            org = url_decode(org),
+            verbose = verbose
+          )
+          # A per-repo result still missing some repos can't be safely mixed
+          # with REST data for storage, which expects a single engine's
+          # shape -- treat it the same as a full group failure.
+          if (!inherits(repos_from_org, "graphql_error") &&
+                length(attr(repos_from_org, "failed_paths")) > 0) {
+            class(repos_from_org) <- c(class(repos_from_org), "graphql_error")
+          }
+        }
         if (inherits(repos_from_org, "graphql_error")) {
           if (verbose) {
             cli::cli_alert_info("Switching to REST API...")
@@ -539,7 +557,7 @@ GitHostGitLab <- R6::R6Class("GitHostGitLab",
       )
     },
 
-    fill_repos_commit_sha = function(repos_table, verbose = FALSE) {
+    fill_repos_commit_sha = function(repos_table, verbose = FALSE, progress = TRUE) {
       if (is.null(repos_table) || nrow(repos_table) == 0) {
         return(repos_table)
       }
@@ -547,22 +565,148 @@ GitHostGitLab <- R6::R6Class("GitHostGitLab",
       if (any(missing_sha)) {
         n_missing <- sum(missing_sha)
         if (verbose) {
-          show_message(
-            host = private$host_name,
-            engine = "rest",
-            information = glue::glue(
-              "Fetching missing commit SHAs for {n_missing} repo{ifelse(n_missing > 1, 's', '')}"
+          cli::cli_alert(
+            cli::col_yellow(
+              paste0(
+                "Fetching commit SHA via REST for {n_missing} repo{?s}, one request ",
+                "per repo -- this will take longer for large groups. Consider ",
+                "`get_latest_commit()` for a faster, dedicated way to retrieve commit SHAs."
+              )
             )
           )
         }
-        for (i in which(missing_sha)) {
-          repos_table[["commit_sha"]][i] <- private$get_commit_sha(
-            project_id = repos_table[["repo_id"]][i],
-            default_branch = repos_table[["default_branch"]][i]
-          )
-        }
+        repos_table[["commit_sha"]][missing_sha] <- purrr::map2_chr(
+          repos_table[["repo_id"]][missing_sha],
+          repos_table[["default_branch"]][missing_sha],
+          ~ private$get_commit_sha(project_id = .x, default_branch = .y),
+          .progress = set_progress_bar(progress, private)
+        )
       }
       return(repos_table)
+    },
+
+    # Override parent to retry a group one repo at a time via GraphQL
+    # before falling back to REST for the whole group. GitLab batches all
+    # of a group's projects into one GraphQL query, so a group-level error
+    # doesn't say which project caused it; retrying per repo both reveals
+    # the offending repo in verbose output and lets REST recovery stay
+    # scoped to just that repo instead of the whole group.
+    get_repos_from_orgs = function(add_languages, verbose, progress) {
+      if (any(c("all", "org") %in% private$searching_scope)) {
+        graphql_engine <- private$engines$graphql
+        rest_engine <- private$engines$rest
+        gitstats_map(private$orgs, function(org) {
+          owner_type <- attr(org, "type") %||% "organization"
+          if (!private$scan_all && verbose) {
+            show_message(
+              host = private$host_name,
+              engine = "graphql",
+              scope = url_decode(org),
+              information = paste0("Pulling repositories ", cli_icons$repo)
+            )
+          }
+          repos_from_org <- graphql_engine$get_repos_from_org(
+            org = url_decode(org),
+            owner_type = owner_type,
+            verbose = verbose
+          )
+          if (!inherits(repos_from_org, "graphql_error")) {
+            if (length(repos_from_org) > 0) {
+              repos_table <- repos_from_org |>
+                graphql_engine$prepare_repos_table(
+                  org = unclass(url_decode(org))
+                ) |>
+                dplyr::filter(organization == unclass(url_decode(org)))
+            } else {
+              repos_table <- NULL
+            }
+            return(repos_table)
+          }
+          # A group's repos can't be listed individually by owner type
+          # "user", and retrying per repo can't fix a schema/version
+          # mismatch -- go straight to the full-group REST fallback.
+          if (owner_type != "organization" ||
+                inherits(repos_from_org, "graphql_no_fields_error")) {
+            if (verbose) {
+              cli::cli_alert_info("Switching to REST API")
+              show_message(
+                host = private$host_name,
+                engine = "rest",
+                scope = org,
+                information = paste0("Pulling repositories ", cli_icons$repo)
+              )
+            }
+            repos_table <- rest_engine$get_repos_from_org(
+              org = org,
+              add_languages = add_languages,
+              output = "full_table",
+              verbose = verbose
+            ) |>
+              rest_engine$prepare_repos_table(org = org)
+            return(repos_table)
+          }
+          if (verbose) {
+            cli::cli_alert_info("Switching to per-repo GraphQL queries...")
+            show_message(
+              host = private$host_name,
+              engine = "graphql",
+              scope = url_decode(org),
+              information = paste0("Pulling repositories per-repo ", cli_icons$repo)
+            )
+          }
+          per_repo_results <- graphql_engine$get_repos_from_org_per_repo(
+            org = url_decode(org),
+            verbose = verbose
+          )
+          if (inherits(per_repo_results, "graphql_error")) {
+            if (verbose) {
+              cli::cli_alert_info("Switching to REST API")
+              show_message(
+                host = private$host_name,
+                engine = "rest",
+                scope = org,
+                information = paste0("Pulling repositories ", cli_icons$repo)
+              )
+            }
+            repos_table <- rest_engine$get_repos_from_org(
+              org = org,
+              add_languages = add_languages,
+              output = "full_table",
+              verbose = verbose
+            ) |>
+              rest_engine$prepare_repos_table(org = org)
+            return(repos_table)
+          }
+          if (length(per_repo_results) > 0) {
+            repos_table <- per_repo_results |>
+              graphql_engine$prepare_repos_table(
+                org = unclass(url_decode(org))
+              ) |>
+              dplyr::filter(organization == unclass(url_decode(org)))
+          } else {
+            repos_table <- NULL
+          }
+          failed_paths <- attr(per_repo_results, "failed_paths")
+          if (length(failed_paths) > 0) {
+            if (verbose) {
+              cli::cli_alert_info(
+                "Falling back to REST API for {length(failed_paths)} repo{?s}: {failed_paths}"
+              )
+            }
+            rest_repos_table <- rest_engine$get_repos_from_org(
+              org = org,
+              repos = failed_paths,
+              add_languages = add_languages,
+              output = "full_table",
+              verbose = verbose
+            ) |>
+              rest_engine$prepare_repos_table(org = org)
+            repos_table <- dplyr::bind_rows(repos_table, rest_repos_table)
+          }
+          return(repos_table)
+        }, .progress = set_progress_bar(progress, private)) |>
+          purrr::list_rbind()
+      }
     },
 
     # Override parent to query repos directly by fullpath instead of
@@ -612,7 +756,7 @@ GitHostGitLab <- R6::R6Class("GitHostGitLab",
         list(repos_from_orgs, repos_from_repos)
       )
       if (fill_empty_sha) {
-        repos_table <- private$fill_repos_commit_sha(repos_table, verbose = verbose)
+        repos_table <- private$fill_repos_commit_sha(repos_table, verbose = verbose, progress = progress)
       }
       return(repos_table)
     }

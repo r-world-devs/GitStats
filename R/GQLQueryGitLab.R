@@ -73,6 +73,28 @@ GQLQueryGitLab <- R6::R6Class("GQLQueryGitLab",
         }')
     },
 
+    # minimal listing of project full paths in a group, used to enumerate
+    # repos individually after `repos_by_org()` has failed
+    repo_paths_by_org = function() {
+      paste0('
+        query GetRepoPathsByOrg($org: ID! $repo_cursor: String!) {
+          group(fullPath: $org) {
+            projects(first: 100 after: $repo_cursor) {
+              count
+              pageInfo {
+                hasNextPage
+                endCursor
+              }
+              edges {
+                node {
+                  fullPath
+                }
+              }
+            }
+          }
+        }')
+    },
+
     repos_by_user = function() {
       paste0('
         query GetUserRepos ($username: String! $repo_cursor: String!) {
@@ -290,9 +312,6 @@ GQLQueryGitLab <- R6::R6Class("GQLQueryGitLab",
           ... on Project {
             repository {
               rootRef
-              lastCommit {
-                sha
-              }
             }
           }
           stars: starCount
@@ -330,9 +349,6 @@ GQLQueryGitLab <- R6::R6Class("GQLQueryGitLab",
           ... on Project {
             repository {
               rootRef
-              lastCommit {
-                sha
-              }
             }
           }
           stars: starCount
