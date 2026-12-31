@@ -22,17 +22,6 @@
     Message
       i I will switch to pulling files per repository.
 
-# GitLab GraphQL switches to iteration when query is too complex
-
-    Code
-      files_from_org_per_repo <- test_graphql_gitlab$get_files_from_org_per_repo(org = "mbtests",
-        owner_type = "organization", repos_data = list(paths = "gitstatstesting"),
-        file_paths = c("project_metadata.yaml", "README.md"), host_files_structure = NULL,
-        verbose = TRUE)
-    Message
-      ! [gitstatstesting] Encountered query complexity error. Too many files (2)).
-      i I will run queries per 1 file.
-
 # get_files_content_from_repos for GitLab prints message
 
     Code

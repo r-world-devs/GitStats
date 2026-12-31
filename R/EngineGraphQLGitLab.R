@@ -460,51 +460,12 @@ EngineGraphQLGitLab <- R6::R6Class(
             repo = repo
           )
         }
-        files_response <- private$get_file_blobs_response(
+        files_response <- private$get_file_blobs_in_batches(
           org = org,
           repo = repo,
           file_paths = file_paths,
           verbose = verbose
         )
-        if (private$is_complexity_error(files_response)) {
-          if (verbose) {
-            cli::cli_alert_warning("[{repo}] Encountered query complexity error. Too many files ({length(file_paths)})).")
-            cli::cli_alert_info("I will run queries per 1 file.")
-          }
-          files_response <- private$get_file_blobs_response(
-            org = org,
-            repo = repo,
-            file_paths = file_paths[1],
-            verbose = verbose
-          )
-          nodes <- purrr::map(seq_along(file_paths), function(i) {
-            files_part_response <- private$get_file_blobs_response(
-              org = org,
-              repo = repo,
-              file_paths = file_paths[i],
-              verbose = verbose
-            )
-            return(files_part_response$data$project$repository$blobs$nodes)
-          }) |>
-            purrr::list_flatten()
-          files_response <- list(
-            "data" = list(
-              "project" = list(
-                "name" = repo,
-                "id" = files_response$data$project$id,
-                "webUrl" = files_response$data$project$webUrl,
-                "repository" = list(
-                  "blobs" = list(
-                    "nodes" = nodes
-                  ),
-                  "lastCommit" = list(
-                    "sha" = files_response$data$project$repository$lastCommit$sha
-                  )
-                )
-              )
-            )
-          )
-        }
         return(files_response)
       })
       return(org_files_list)
@@ -752,6 +713,34 @@ EngineGraphQLGitLab <- R6::R6Class(
       url_split <- stringr::str_split(web_url, ":|/")[[1]]
       repo_name <- url_split[length(url_split)]
       return(repo_name)
+    },
+
+    get_file_blobs_in_batches = function(org, repo, file_paths, verbose = TRUE) {
+      if (length(file_paths) == 0L) return(NULL)
+      response <- private$get_file_blobs_response(org, repo, file_paths, verbose)
+      if (!private$is_complexity_error(response) || length(file_paths) == 1L) {
+        return(response)
+      }
+      if (verbose) {
+        cli::cli_alert_info("[{repo}] Splitting batch of {length(file_paths)} files after query complexity error.")
+      }
+      midpoint <- ceiling(length(file_paths) / 2)
+      batches <- list(file_paths[seq_len(midpoint)], file_paths[-seq_len(midpoint)])
+      responses <- purrr::map(batches, function(paths) {
+        private$get_file_blobs_in_batches(org, repo, paths, verbose)
+      })
+      # Keep metadata from a successful response, including the repository path.
+      successful <- purrr::keep(responses, ~ !is.null(.$data$project))
+      response <- if (length(successful) > 0L) successful[[1L]] else responses[[1L]]
+      if (length(successful) > 0L) {
+        response$data$project$repository$blobs$nodes <- purrr::map(responses,
+          ~ .$data$project$repository$blobs$nodes
+        ) |>
+          purrr::list_c()
+      }
+      errors <- purrr::map(responses, ~ .$errors) |> purrr::list_c()
+      if (length(errors) > 0L) response$errors <- errors
+      set_graphql_error_class(response)
     },
 
     get_file_blobs_response = function(org, repo, file_paths, verbose = TRUE) {

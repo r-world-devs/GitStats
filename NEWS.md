@@ -1,5 +1,11 @@
 # GitStats (development version)
 
+- Sped up `get_files()` for GitHub by fetching up to 20 file blobs per GraphQL
+  request, with shared repository metadata requested once per batch (#808).
+- Improved `get_files()` for GitLab by splitting batches rejected for query
+  complexity into smaller batches, reusing successful responses, and avoiding
+  the duplicate request for the first file (#808).
+
 - Added `get_latest_commit()` to retrieve paired default-branch SHA and UTC
   committer timestamp for GitHub and GitLab, including empty and archived
   repositories. Batch callers can retain successful rows and inspect individual

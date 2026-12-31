@@ -228,6 +228,24 @@ GQLQueryGitHub <- R6::R6Class("GQLQueryGitHub",
       }'
     },
 
+    file_blobs_from_repo = function(batch_size) {
+      aliases <- paste0("file", seq_len(batch_size))
+      variables <- paste0("$", aliases, ": String!", collapse = ", ")
+      blobs <- paste0(
+        aliases, ": object(expression: $", aliases, ") {\n",
+        "  ... on Blob { text byteSize oid }\n}",
+        collapse = "\n"
+      )
+      paste0(
+        "query GetFileBlobsFromRepo($org: String!, $repo: String!, ",
+        variables, ") {\n",
+        "  repository(owner: $org, name: $repo) {\n",
+        "    repo_id: id\n    repo_name: name\n    repo_url: url\n",
+        "    defaultBranchRef { target { ... on Commit { oid } } }\n",
+        blobs, "\n  }\n}"
+      )
+    },
+
     releases_from_repo = function() {
       'query GetReleasesFromRepo ($org: String!, $repo: String!) {
           repository(owner:$org, name:$repo){
