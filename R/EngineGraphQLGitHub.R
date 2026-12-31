@@ -640,19 +640,35 @@ EngineGraphQLGitHub <- R6::R6Class(
         } else if (is.null(host_files_structure)) {
           file_paths <- file_paths[grepl(text_files_pattern, file_paths)]
         }
-        repo_files_list <- purrr::map(file_paths, function(file_path) {
-          private$get_file_response(
+        if (length(file_paths) == 0L) return(list())
+        batches <- split(file_paths, ceiling(seq_along(file_paths) / 20L))
+        repo_files_list <- purrr::map(batches, function(paths) {
+          private$get_files_response(
             org = org,
             repo = repo,
             def_branch = def_branch,
-            file_path = file_path,
-            files_query = self$gql_query$file_blob_from_repo(),
+            file_paths = paths,
             verbose = verbose
           )
         }) |>
-          purrr::map(~ .$data$repository)
+          purrr::list_c()
         names(repo_files_list) <- file_paths
         return(repo_files_list)
+      })
+    },
+
+    get_files_response = function(org, repo, def_branch, file_paths, verbose = TRUE) {
+      aliases <- paste0("file", seq_along(file_paths))
+      expressions <- stats::setNames(as.list(paste0(def_branch, ":", file_paths)), aliases)
+      response <- self$gql_response(
+        gql_query = self$gql_query$file_blobs_from_repo(length(file_paths)),
+        vars = c(list(org = org, repo = repo), expressions),
+        verbose = verbose
+      )
+      repository <- response$data$repository
+      metadata <- repository[setdiff(names(repository), aliases)]
+      purrr::map(aliases, function(alias) {
+        c(metadata, list(file = repository[[alias]]))
       })
     },
 

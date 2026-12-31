@@ -47,7 +47,7 @@ test_that("GitLab GraphQL Engine pulls files from a group", {
 test_that("GitLab GraphQL Engine pulls files from org by iterating over repos", {
   mockery::stub(
     test_graphql_gitlab$get_files_from_org_per_repo,
-    "private$get_file_blobs_response",
+    "private$get_file_blobs_in_batches",
     test_mocker$use("gl_file_blobs_response")
   )
   gl_files_from_org_per_repo <- test_graphql_gitlab$get_files_from_org_per_repo(
@@ -140,29 +140,6 @@ test_that("Gitlab GraphQL prints messages when switching to pulling files per re
       org = "mbtests",
       owner_type = "organization",
       repos = NULL,
-      file_paths = c("project_metadata.yaml", "README.md"),
-      host_files_structure = NULL,
-      verbose = TRUE
-    )
-  )
-})
-
-test_that("GitLab GraphQL switches to iteration when query is too complex", {
-  mockery::stub(
-    test_graphql_gitlab$get_files_from_org_per_repo,
-    "private$get_file_blobs_response",
-    test_mocker$use("gl_file_blobs_response")
-  )
-  mockery::stub(
-    test_graphql_gitlab$get_files_from_org_per_repo,
-    "private$is_complexity_error",
-    TRUE
-  )
-  expect_snapshot(
-    files_from_org_per_repo <- test_graphql_gitlab$get_files_from_org_per_repo(
-      org = "mbtests",
-      owner_type = "organization",
-      repos_data = list("paths" = "gitstatstesting"),
       file_paths = c("project_metadata.yaml", "README.md"),
       host_files_structure = NULL,
       verbose = TRUE

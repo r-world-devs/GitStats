@@ -27,8 +27,10 @@ test_that("GitHub GraphQL Engine pulls file response", {
 test_that("get_repositories_with_files works", {
   mockery::stub(
     test_graphql_github_priv$get_repositories_with_files,
-    "private$get_file_response",
-    test_mocker$use("github_file_response")
+    "private$get_files_response",
+    function(file_paths, ...) {
+      rep(list(test_fixtures$github_file_response$data$repository), length(file_paths))
+    }
   )
   gh_repositories_with_files <- test_graphql_github_priv$get_repositories_with_files(
     repositories = c("test_repo_1", "test_repo_2", "test_repo_3", "test_repo_4", "test_repo_5"),
@@ -45,8 +47,10 @@ test_that("get_repositories_with_files works for two files even if some of them 
   if (integration_tests_skipped) {
     mockery::stub(
       test_graphql_github_priv$get_repositories_with_files,
-      "private$get_file_response",
-      test_mocker$use("github_file_response")
+      "private$get_files_response",
+      function(file_paths, ...) {
+        rep(list(test_fixtures$github_file_response$data$repository), length(file_paths))
+      }
     )
   }  
   gh_repositories_with_two_files <- test_graphql_github_priv$get_repositories_with_files(
