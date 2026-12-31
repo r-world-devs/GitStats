@@ -267,6 +267,8 @@ Functions to get git data in a tibble format.
   : Get data on files trees across repositories
 - [`get_commits()`](https://r-world-devs.github.io/GitStats/reference/get_commits.md)
   : Get data on commits
+- [`get_latest_commit()`](https://r-world-devs.github.io/GitStats/reference/get_latest_commit.md)
+  : Get the latest default-branch commit
 - [`get_issues()`](https://r-world-devs.github.io/GitStats/reference/get_issues.md)
   : Get data on issues
 - [`get_pull_requests()`](https://r-world-devs.github.io/GitStats/reference/get_pull_requests.md)

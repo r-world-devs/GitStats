@@ -85,14 +85,24 @@ get_repos(
 
 - fill_empty_sha:
 
-  A logical, `FALSE` by default. If `TRUE`, GitStats will try to fetch
-  missing `commit_sha` values (e.g. for archived GitLab projects) via
-  the REST Branches API. This may slow down the call for large numbers
-  of repositories.
+  A logical, `FALSE` by default. GitLab's GraphQL API is not queried for
+  `commit_sha` (it errors on empty repositories), so for GitLab hosts
+  the column is otherwise always `NA`. If `TRUE`, GitStats fetches it
+  via the REST Branches API instead, one request per repository, which
+  can noticeably slow down the call for large numbers of repositories –
+  [`get_latest_commit()`](https://r-world-devs.github.io/GitStats/reference/get_latest_commit.md)
+  is a faster, dedicated alternative when only the commit SHA (and
+  timestamp) is needed.
 
 ## Value
 
 A data.frame.
+
+## See also
+
+[`get_latest_commit()`](https://r-world-devs.github.io/GitStats/reference/get_latest_commit.md)
+for the default branch's paired commit SHA and UTC committer timestamp,
+without downloading commit history.
 
 ## Examples
 

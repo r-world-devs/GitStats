@@ -1,5 +1,30 @@
 # Changelog
 
+## GitStats (development version)
+
+- Added
+  [`get_latest_commit()`](https://r-world-devs.github.io/GitStats/reference/get_latest_commit.md)
+  to retrieve paired default-branch SHA and UTC committer timestamp for
+  GitHub and GitLab, including empty and archived repositories. Batch
+  callers can retain successful rows and inspect individual errors with
+  `on_error = "collect"`
+  ([\#802](https://github.com/r-world-devs/GitStats/issues/802)).
+- GitLab’s GraphQL repo queries no longer request `lastCommit`, which
+  GitLab errors on for empty repositories; `commit_sha` is now always
+  `NA` from GraphQL (use `get_repos(fill_empty_sha = TRUE)`, now with a
+  progress bar and an upfront notice that this will take longer, or
+  [`get_latest_commit()`](https://r-world-devs.github.io/GitStats/reference/get_latest_commit.md)
+  for real commit SHAs). Groups containing empty repositories no longer
+  trigger a REST fallback for this reason, so
+  [`get_repos()`](https://r-world-devs.github.io/GitStats/reference/get_repos.md)
+  can now be noticeably faster for them. If a GitLab group’s GraphQL
+  query still fails for another reason,
+  [`get_repos()`](https://r-world-devs.github.io/GitStats/reference/get_repos.md)
+  retries it one repo at a time so verbose output names the specific
+  repo causing the error, and only that repo needs a REST fallback
+  instead of the whole group
+  ([\#765](https://github.com/r-world-devs/GitStats/issues/765)).
+
 ## GitStats 2.5.2
 
 CRAN release: 2026-05-05
